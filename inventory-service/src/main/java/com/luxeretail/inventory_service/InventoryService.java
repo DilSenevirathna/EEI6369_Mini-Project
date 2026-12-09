@@ -1,3 +1,4 @@
+
 package com.luxeretail.inventory_service;
 
 import org.springframework.stereotype.Service;
@@ -30,6 +31,15 @@ public class InventoryService {
     }
 
     public InventoryResponse reserveStock(String itemId, int quantityToReserve) {
+
+        if (quantityToReserve <= 0) {
+            return new InventoryResponse(
+                "ERROR",
+                "Quantity must be greater than zero.",
+                null
+            );
+        }
+
         InventoryItem item = inventoryDb.get(itemId.toUpperCase());
 
         if (item == null) {
