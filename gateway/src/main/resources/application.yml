@@ -1,23 +1,26 @@
 server:
-  port: 8080 # The frontend and users will talk to this port
+  port: 8080
 
 spring:
   cloud:
     gateway:
       routes:
         - id: user-service
-          uri: http://localhost:8081
+          uri: ${USER_SERVICE_URL:http://localhost:8081}
           predicates:
             - Path=/api/users/**
+
         - id: inventory-service
-          uri: http://localhost:8082
+          uri: ${INVENTORY_SERVICE_URL:http://localhost:8082}
           predicates:
             - Path=/api/v1/inventory/**
+
         - id: order-service
-          uri: http://localhost:8083
+          uri: ${ORDER_SERVICE_URL:http://localhost:8083}
           predicates:
             - Path=/api/orders/**
+
         - id: payment-service
-          uri: http://localhost:8084
+          uri: ${PAYMENT_SERVICE_URL:http://localhost:8084}
           predicates:
             - Path=/api/payments/**

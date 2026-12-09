@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -9,11 +10,11 @@
     <style>
         /* Midnight Dark Theme */
         :root { 
-            --bg-body: #0f172a;       /* Very dark slate */
-            --bg-card: rgba(30, 41, 59, 0.7); /* Frosted dark glass */
+            --bg-body: #0f172a;
+            --bg-card: rgba(30, 41, 59, 0.7);
             --nav-bg: rgba(15, 23, 42, 0.85);
-            --accent-cyan: #06b6d4;   /* Eye-catching cyan */
-            --accent-gold: #f59e0b;   /* Warm gold */
+            --accent-cyan: #06b6d4;
+            --accent-gold: #f59e0b;
             --text-light: #f8fafc;
             --text-muted: #94a3b8;
             --border-color: rgba(255, 255, 255, 0.1);
@@ -280,8 +281,8 @@
 
         async function loadProducts() {
             const container = document.getElementById('productContainer');
-            
-            // Dark Skeleton Loading
+
+            // Show loading placeholders while checking stock.
             container.innerHTML = '';
             for (let i = 0; i < 3; i++) {
                 container.innerHTML += `
@@ -297,22 +298,42 @@
             }
 
             container.innerHTML = '';
-            for (let p of products) {
+
+            for (const p of products) {
                 let stock = 0;
                 let statusClass = "stock-out";
                 let statusText = "Sold Out";
                 let isDisabled = "disabled";
 
                 try {
-                    const res = await fetch(`${API_URL}/${p.id}`);
-                    const data = await res.json();
-                    stock = data.item ? data.item.stockQuantity : 0;
-                    if (stock > 0) {
-                        statusClass = "stock-in";
-                        statusText = `In Stock: ${stock}`;
-                        isDisabled = "";
+                    // Do not send an empty product ID.
+                    if (!p.id || !p.id.trim()) {
+                        statusText = "Invalid Product ID";
+                    } else {
+                        const res = await fetch(`${API_URL}/${encodeURIComponent(p.id.trim())}`);
+                        const data = await res.json();
+
+                        if (res.status === 404 || data.status === "NOT_FOUND") {
+                            statusText = "Product Not Found";
+                        } else if (!res.ok) {
+                            statusText = data.message || "Unable to check stock";
+                        } else {
+                            stock = Number(data.item?.stockQuantity) || 0;
+
+                            if (data.status === "OUT_OF_STOCK" || stock <= 0) {
+                                statusText = "Sold Out";
+                            } else if (data.status === "SUCCESS") {
+                                statusClass = "stock-in";
+                                statusText = `In Stock: ${stock}`;
+                                isDisabled = "";
+                            } else {
+                                statusText = data.message || "Stock unavailable";
+                            }
+                        }
                     }
-                } catch(e) { statusText = "Offline"; }
+                } catch (error) {
+                    statusText = "Service Offline";
+                }
 
                 container.innerHTML += `
                     <div class="col-md-4 mb-4 product-item" data-name="${p.name.toLowerCase()}">
@@ -335,6 +356,7 @@
             }
         }
 
+
         function filterProducts() {
             const query = document.getElementById('searchInput').value.toLowerCase();
             document.querySelectorAll('.product-item').forEach(item => {
@@ -348,11 +370,25 @@
         }
 
         function addToCart(itemId) {
-            const product = products.find(p => p.id === itemId);
+            // Validate product ID before adding it to the cart.
+            if (!itemId || typeof itemId !== "string" || itemId.trim() === "") {
+                showToast("Product ID is required.", "danger");
+                return;
+            }
+
+            const product = products.find(p => p.id.toLowerCase() === itemId.trim().toLowerCase());
+
+            // Check that the selected product exists in the frontend product list.
+            if (!product) {
+                showToast("Product not found.", "danger");
+                return;
+            }
+
             cart.push(product);
             updateCartUI();
             showToast(`${product.name} added to vault`, 'success');
         }
+
 
         function updateCartUI() {
             const cartItemsDiv = document.getElementById('cartItems');
@@ -395,16 +431,28 @@
         }
 
         function openCheckout() {
-            if (cart.length === 0) { showToast("Your vault is empty!", "danger"); return; }
+            // Do not continue when the cart is empty.
+            if (!Array.isArray(cart) || cart.length === 0) {
+                showToast("Your vault is empty. Please add a product.", "danger");
+                return;
+            }
+
             toggleCart();
             document.getElementById('checkoutScreen').classList.add('open');
             document.getElementById('checkoutStatus').classList.remove('d-none');
             document.getElementById('successState').classList.add('d-none');
-            
+
             document.getElementById('step1').className = 'step active';
             document.getElementById('step2').className = 'step';
             document.getElementById('step3').className = 'step';
+            document.getElementById('step2').querySelector('small').style.color = 'var(--text-muted)';
+            document.getElementById('step3').querySelector('small').style.color = 'var(--text-muted)';
+
+            const checkoutButton = document.querySelector('#checkoutStatus button');
+            checkoutButton.disabled = false;
+            checkoutButton.innerHTML = 'Authorize Payment';
         }
+
 
         function closeCheckout() {
             document.getElementById('checkoutScreen').classList.remove('open');
@@ -420,41 +468,117 @@
 
         async function processCheckout() {
             const btn = document.querySelector('#checkoutStatus button');
+
+            // Validate the cart again before starting checkout.
+            if (!Array.isArray(cart) || cart.length === 0) {
+                showToast("Your vault is empty. Please add a product.", "danger");
+                return;
+            }
+
+            // Validate every cart item and its product ID.
+            for (const item of cart) {
+                if (!item || !item.id || typeof item.id !== "string" || item.id.trim() === "") {
+                    showToast("A product has an invalid ID. Please remove it and try again.", "danger");
+                    return;
+                }
+
+                if (!Number.isFinite(item.price) || item.price <= 0) {
+                    showToast("A product has an invalid price.", "danger");
+                    return;
+                }
+            }
+
+            if (!btn) {
+                showToast("Checkout button was not found. Please refresh the page.", "danger");
+                return;
+            }
+
             btn.disabled = true;
             btn.innerHTML = '<i class="fas fa-circle-notch fa-spin me-2"></i> Processing...';
-            
-            const item = cart[0]; 
+
+            // The current cart stores one entry for each selected unit.
+            // Count repeated products to calculate the quantity to reserve.
+            const quantities = {};
+            for (const item of cart) {
+                const id = item.id.trim().toUpperCase();
+                quantities[id] = (quantities[id] || 0) + 1;
+            }
+
+            // Validate calculated quantities.
+            for (const quantity of Object.values(quantities)) {
+                if (!Number.isInteger(quantity) || quantity <= 0) {
+                    showToast("Please select a valid product quantity.", "danger");
+                    btn.disabled = false;
+                    btn.innerHTML = 'Authorize Payment';
+                    return;
+                }
+            }
+
             const orderId = 'LUX-' + Math.floor(Math.random() * 900000 + 100000);
 
             try {
-                await new Promise(r => setTimeout(r, 1000)); 
+                // First check stock for every product before reserving.
+                for (const [itemId, quantity] of Object.entries(quantities)) {
+                    const stockResponse = await fetch(`${API_URL}/${encodeURIComponent(itemId)}`);
+                    const stockData = await stockResponse.json();
+
+                    if (stockResponse.status === 404 || stockData.status === "NOT_FOUND") {
+                        throw new Error(`Product ${itemId} was not found.`);
+                    }
+
+                    if (!stockResponse.ok) {
+                        throw new Error(stockData.message || `Could not check stock for ${itemId}.`);
+                    }
+
+                    const availableStock = Number(stockData.item?.stockQuantity) || 0;
+
+                    if (stockData.status !== "SUCCESS" || availableStock < quantity) {
+                        throw new Error(
+                            `Insufficient stock for ${itemId}. Available: ${availableStock}, requested: ${quantity}.`
+                        );
+                    }
+                }
+
+                await new Promise(resolve => setTimeout(resolve, 500));
                 document.getElementById('step1').className = 'step done';
                 document.getElementById('step2').className = 'step active';
                 document.getElementById('step2').querySelector('small').style.color = 'var(--text-light)';
-                
-                const invRes = await fetch(`${API_URL}/${item.id}/reserve?quantity=1`, { method: 'POST' });
-                const invData = await invRes.json();
-                
-                if (invData.status !== "SUCCESS") throw new Error(invData.message);
-                
-                await new Promise(r => setTimeout(r, 1000)); 
+
+                // Reserve the validated quantity for each product.
+                for (const [itemId, quantity] of Object.entries(quantities)) {
+                    const reserveResponse = await fetch(
+                        `${API_URL}/${encodeURIComponent(itemId)}/reserve?quantity=${encodeURIComponent(quantity)}`,
+                        { method: 'POST' }
+                    );
+
+                    const reserveData = await reserveResponse.json();
+
+                    if (!reserveResponse.ok || reserveData.status !== "SUCCESS") {
+                        throw new Error(reserveData.message || `Unable to reserve ${itemId}.`);
+                    }
+                }
+
+                await new Promise(resolve => setTimeout(resolve, 500));
                 document.getElementById('step2').className = 'step done';
                 document.getElementById('step3').className = 'step active';
                 document.getElementById('step3').querySelector('small').style.color = 'var(--text-light)';
 
-                await new Promise(r => setTimeout(r, 1200)); 
+                // Payment is still a demonstration in this frontend.
+                await new Promise(resolve => setTimeout(resolve, 800));
                 document.getElementById('step3').className = 'step done';
 
                 document.getElementById('checkoutStatus').classList.add('d-none');
                 document.getElementById('successState').classList.remove('d-none');
-                document.getElementById('orderIdDisplay').innerText = `Order Ref: ${orderId}`;
+                document.getElementById('orderIdDisplay').innerText = `Demo Order Ref: ${orderId}`;
 
             } catch (error) {
-                showToast(error.message, "danger");
+                showToast(error.message || "Checkout failed. Please try again.", "danger");
                 btn.disabled = false;
                 btn.innerHTML = 'Authorize Payment';
+                loadProducts();
             }
         }
+
 
         function showToast(message, type = "success") {
             const toastId = 'toast-' + Date.now();
@@ -472,7 +596,10 @@
                 </div>
             `;
             document.getElementById('toastContainer').insertAdjacentHTML('beforeend', html);
-            setTimeout(() => document.getElementById(toastId).remove(), 3500);
+            setTimeout(() => {
+                const toast = document.getElementById(toastId);
+                if (toast) toast.remove();
+            }, 3500);
         }
     </script>
 </body>

@@ -6,7 +6,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class InventoryService {
-    
+
     private final Map<String, InventoryItem> inventoryDb = new ConcurrentHashMap<>();
 
     public InventoryService() {
@@ -17,11 +17,11 @@ public class InventoryService {
 
     public InventoryResponse checkStock(String itemId) {
         InventoryItem item = inventoryDb.get(itemId.toUpperCase());
-        
+
         if (item == null) {
             return new InventoryResponse("ERROR", "Item not found in catalog.", null);
         }
-        
+
         if (item.getStockQuantity() > 0) {
             return new InventoryResponse("SUCCESS", "Item is available for immediate purchase.", item);
         } else {
@@ -31,7 +31,7 @@ public class InventoryService {
 
     public InventoryResponse reserveStock(String itemId, int quantityToReserve) {
         InventoryItem item = inventoryDb.get(itemId.toUpperCase());
-        
+
         if (item == null) {
             return new InventoryResponse("ERROR", "Item not found.", null);
         }
@@ -41,7 +41,8 @@ public class InventoryService {
                 item.setStockQuantity(item.getStockQuantity() - quantityToReserve);
                 return new InventoryResponse("SUCCESS", "Successfully reserved " + quantityToReserve + " items.", item);
             } else {
-                return new InventoryResponse("ERROR", "Insufficient stock. Only " + item.getStockQuantity() + " left.", item);
+                return new InventoryResponse("ERROR", "Insufficient stock. Only " + item.getStockQuantity() + " left.",
+                        item);
             }
         }
     }
