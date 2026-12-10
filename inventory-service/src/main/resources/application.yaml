@@ -1,0 +1,26 @@
+
+spring:
+  application:
+    name: LuxeRetail-Inventory-Service
+
+  jackson:
+    serialization:
+      indent-output: true
+
+server:
+  port: 8082
+
+info:
+  app:
+    name: LuxeRetail Global Flash Sale
+    description: Inventory and Order Microservice
+    version: 1.0.0
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: never
