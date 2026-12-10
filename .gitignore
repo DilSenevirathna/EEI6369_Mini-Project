@@ -1,0 +1,17 @@
+# Maven generated files
+target/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Log files
+*.log
+
+# Private keys
+*.pem
+*.key
+
+# Temporary files
+*.tmp
