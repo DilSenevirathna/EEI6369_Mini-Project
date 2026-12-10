@@ -2,7 +2,8 @@
 spring:
   application:
     name: LuxeRetail-Inventory-Service
-
+  
+  
   jackson:
     serialization:
       indent-output: true
