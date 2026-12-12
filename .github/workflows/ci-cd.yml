@@ -122,5 +122,18 @@ jobs:
           image-ref: 'luxeretail-payment:latest'
           format: 'table'
           severity: 'HIGH,CRITICAL'
-          exit-code: '0'
-
+          exit-code: '0'      - name: Critical vulnerability deployment gate
+        shell: bash
+        run: |
+          failed=0
+          for image in luxeretail-gateway luxeretail-user \
+            luxeretail-inventory luxeretail-order luxeretail-payment
+          do
+            echo "Checking $image"
+            trivy image \
+              --scanners vuln \
+              --severity CRITICAL \
+              --exit-code 1 \
+              "$image:latest" || failed=1
+          done
+          exit "$failed"
