@@ -122,7 +122,8 @@ jobs:
           image-ref: 'luxeretail-payment:latest'
           format: 'table'
           severity: 'HIGH,CRITICAL'
-          exit-code: '0'      - name: Critical vulnerability deployment gate
+          exit-code: '0'      
+      - name: Critical vulnerability deployment gate
         shell: bash
         run: |
           failed=0
