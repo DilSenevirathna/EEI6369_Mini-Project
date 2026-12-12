@@ -1,0 +1,45 @@
+
+name: LuxeRetail AWS OIDC Authentication Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  aws-authentication:
+    name: Verify GitHub Connection to AWS
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Configure AWS credentials using OIDC
+        uses: aws-actions/configure-aws-credentials@v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::257291437210:role/luxeretail-github-actions-role
+          aws-region: ap-southeast-2
+          role-session-name: LuxeRetailGitHubActions
+          allowed-account-ids: '257291437210'
+
+      - name: Verify AWS identity
+        run: aws sts get-caller-identity
+
+      - name: Verify ECR repository access
+        run: |
+          for service in gateway user-service inventory-service order-service payment-service
+          do
+            echo "Checking luxeretail/$service"
+            aws ecr describe-images \
+              --repository-name "luxeretail/$service" \
+              --query 'length(imageDetails)'
+          done
+
+      - name: Verify ECS service access
+        run: |
+          aws ecs describe-services \
+            --cluster luxeretail-cluster \
+            --services gateway-service user-service inventory-service order-service payment-service \
+            --query 'services[*].{Service:serviceName,Status:status,Running:runningCount}' \
+            --output table
