@@ -72,3 +72,55 @@ jobs:
 
       - name: Verify Docker images
         run: docker images
+
+        
+      - name: Scan application dependencies
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          format: 'table'
+          scanners: 'vuln'
+          severity: 'HIGH,CRITICAL'
+          exit-code: '0'
+
+      - name: Scan Gateway Docker image
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          image-ref: 'luxeretail-gateway:latest'
+          format: 'table'
+          severity: 'HIGH,CRITICAL'
+          exit-code: '0'
+
+      - name: Scan User Service Docker image
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          image-ref: 'luxeretail-user:latest'
+          format: 'table'
+          severity: 'HIGH,CRITICAL'
+          exit-code: '0'
+
+      - name: Scan Inventory Service Docker image
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          image-ref: 'luxeretail-inventory:latest'
+          format: 'table'
+          severity: 'HIGH,CRITICAL'
+          exit-code: '0'
+
+      - name: Scan Order Service Docker image
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          image-ref: 'luxeretail-order:latest'
+          format: 'table'
+          severity: 'HIGH,CRITICAL'
+          exit-code: '0'
+
+      - name: Scan Payment Service Docker image
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          image-ref: 'luxeretail-payment:latest'
+          format: 'table'
+          severity: 'HIGH,CRITICAL'
+          exit-code: '0'
+
