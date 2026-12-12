@@ -1,0 +1,74 @@
+
+name: LuxeRetail AWS DevSecOps Pipeline
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build and Test Java Microservices
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: luxeretaildb
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: citestpassword
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      DB_URL: jdbc:postgresql://localhost:5432/luxeretaildb
+      DB_USERNAME: postgres
+      DB_PASSWORD: citestpassword
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v7
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v6
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: maven
+
+      - name: Verify Java and Maven
+        run: |
+          java -version
+          mvn -version
+
+      - name: Build and test all microservices
+        run: mvn -B clean verify
+
+      - name: Build Gateway Docker image
+        run: docker build -t luxeretail-gateway -f gateway/Dockerfile .
+
+      - name: Build User Service Docker image
+        run: docker build -t luxeretail-user -f user-service/Dockerfile .
+
+      - name: Build Inventory Service Docker image
+        run: docker build -t luxeretail-inventory -f inventory-service/Dockerfile .
+
+      - name: Build Order Service Docker image
+        run: docker build -t luxeretail-order -f order-service/Dockerfile .
+
+      - name: Build Payment Service Docker image
+        run: docker build -t luxeretail-payment -f payment-service/Dockerfile .
+
+      - name: Verify Docker images
+        run: docker images
