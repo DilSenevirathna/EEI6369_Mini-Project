@@ -1,3 +1,4 @@
+
 server:
   port: 8080
 
@@ -13,24 +14,25 @@ management:
 spring:
   cloud:
     gateway:
-      routes:
-        - id: user-service
-          uri: ${USER_SERVICE_URL:http://localhost:8081}
-          predicates:
-            - Path=/api/users/**
+      server:
+        webflux:
+          routes:
+            - id: user-service
+              uri: ${USER_SERVICE_URL:http://localhost:8081}
+              predicates:
+                - Path=/api/users/**
 
-        - id: inventory-service
-          uri: ${INVENTORY_SERVICE_URL:http://localhost:8082}
-          predicates:
-            - Path=/api/v1/inventory/**
+            - id: inventory-service
+              uri: ${INVENTORY_SERVICE_URL:http://localhost:8082}
+              predicates:
+                - Path=/api/v1/inventory/**
 
-        - id: order-service
-          uri: ${ORDER_SERVICE_URL:http://localhost:8083}
-          predicates:
-            - Path=/api/orders/**
+            - id: order-service
+              uri: ${ORDER_SERVICE_URL:http://localhost:8083}
+              predicates:
+                - Path=/api/orders/**
 
-        - id: payment-service
-          uri: ${PAYMENT_SERVICE_URL:http://localhost:8084}
-          predicates:
-            - Path=/api/payments/**
-  
+            - id: payment-service
+              uri: ${PAYMENT_SERVICE_URL:http://localhost:8084}
+              predicates:
+                - Path=/api/payments/**
