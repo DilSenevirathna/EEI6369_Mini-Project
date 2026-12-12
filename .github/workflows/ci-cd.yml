@@ -10,11 +10,19 @@ on:
 
 permissions:
   contents: read
+  
+concurrency:
+  group: luxeretail-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build-and-test:
     name: Build and Test Java Microservices
     runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      id-token: write
 
     services:
       postgres:
@@ -138,3 +146,163 @@ jobs:
               "$image:latest" || failed=1
           done
           exit "$failed"
+        
+      - name: Configure AWS credentials using OIDC
+        if: success() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: aws-actions/configure-aws-credentials@v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::257291437210:role/luxeretail-github-actions-role
+          aws-region: ap-southeast-2
+          role-session-name: LuxeRetailDeployment
+          allowed-account-ids: '257291437210'
+      
+      - name: Login to Amazon ECR
+        if: success() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: |
+          aws ecr get-login-password --region ap-southeast-2 | \
+          docker login --username AWS --password-stdin \
+          257291437210.dkr.ecr.ap-southeast-2.amazonaws.com
+
+      - name: Push Docker images to Amazon ECR
+        if: success() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          REGISTRY=257291437210.dkr.ecr.ap-southeast-2.amazonaws.com
+          TAG="${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+
+          for entry in \
+            "luxeretail-gateway:gateway" \
+            "luxeretail-user:user-service" \
+            "luxeretail-inventory:inventory-service" \
+            "luxeretail-order:order-service" \
+            "luxeretail-payment:payment-service"
+          do
+            LOCAL="${entry%%:*}"
+            REPO="${entry##*:}"
+
+            IMAGE="$REGISTRY/luxeretail/$REPO:$TAG"
+
+            docker tag "$LOCAL:latest" "$IMAGE"
+            docker push "$IMAGE"
+
+            echo "Uploaded $IMAGE"
+          done
+
+          echo "IMAGE_TAG=$TAG" >> "$GITHUB_ENV"
+      
+      - name: Deploy microservices to Amazon ECS
+        if: success() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          REGISTRY=257291437210.dkr.ecr.ap-southeast-2.amazonaws.com
+          CLUSTER=luxeretail-cluster
+
+          for entry in \
+            "user-service:user-service:user-service" \
+            "inventory-service:inventory-service:inventory-service" \
+            "order-service:order-service:order-service" \
+            "payment-service:payment-service:payment-service" \
+            "gateway-service:gateway:gateway"
+          do
+            IFS=: read -r SERVICE CONTAINER REPO <<< "$entry"
+
+            IMAGE="$REGISTRY/luxeretail/$REPO:$IMAGE_TAG"
+
+            echo "Deploying $SERVICE"
+
+            CURRENT_TASK=$(aws ecs describe-services \
+              --cluster "$CLUSTER" \
+              --services "$SERVICE" \
+              --query 'services[0].taskDefinition' \
+              --output text)
+
+            aws ecs describe-task-definition \
+              --task-definition "$CURRENT_TASK" \
+              --query taskDefinition \
+              --output json > current-task.json
+
+            jq -e \
+              --arg IMAGE "$IMAGE" \
+              --arg CONTAINER "$CONTAINER" \
+              '
+              if ([.containerDefinitions[]
+                | select(.name == $CONTAINER)] | length) != 1
+              then error("Expected exactly one matching container")
+              else
+                .containerDefinitions |= map(
+                  if .name == $CONTAINER
+                  then .image = $IMAGE
+                  else .
+                  end
+                )
+                | del(
+                  .taskDefinitionArn,
+                  .revision,
+                  .status,
+                  .requiresAttributes,
+                  .compatibilities,
+                  .registeredAt,
+                  .registeredBy,
+                  .deregisteredAt
+                )
+              end
+              ' current-task.json > updated-task.json
+
+            NEW_TASK=$(aws ecs register-task-definition \
+              --cli-input-json file://updated-task.json \
+              --query 'taskDefinition.taskDefinitionArn' \
+              --output text)
+
+            aws ecs update-service \
+              --cluster "$CLUSTER" \
+              --service "$SERVICE" \
+              --task-definition "$NEW_TASK" \
+              --query 'service.taskDefinition' \
+              --output text
+
+            aws ecs wait services-stable \
+              --cluster "$CLUSTER" \
+              --services "$SERVICE"
+
+            DEPLOYED_TASK=$(aws ecs describe-services \
+              --cluster "$CLUSTER" \
+              --services "$SERVICE" \
+              --query 'services[0].taskDefinition' \
+              --output text)
+
+            test "$DEPLOYED_TASK" = "$NEW_TASK"
+
+            echo "$SERVICE deployed successfully"
+          done
+
+          rm -f current-task.json updated-task.json
+
+      - name: Verify deployed application
+        if: success() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          BASE_URL="http://luxeretail-alb-1271530401.ap-southeast-2.elb.amazonaws.com"
+
+          curl --fail --show-error --silent \
+            --retry 5 --retry-delay 10 --max-time 30 \
+            "$BASE_URL/actuator/health" | jq -e '.status == "UP"'
+
+          curl --fail --show-error --silent \
+            --max-time 30 "$BASE_URL/api/users/profile/101"
+
+          curl --fail --show-error --silent \
+            --max-time 30 "$BASE_URL/api/v1/inventory/IPHONE15"
+
+          curl --fail --show-error --silent \
+            --max-time 30 "$BASE_URL/api/orders"
+
+          echo "Post-deployment smoke checks passed"
+
+
+
